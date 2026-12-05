@@ -511,7 +511,7 @@ Ed.makePhoto = function (img, opts) {
   const p = {
     img, ew: img.naturalWidth || img.width, eh: img.naturalHeight || img.height,
     scale: opts.scale || 1, ox: 0, oy: 0, mode: opts.mode || 'cover', fill: PAL.cream,
-    adj: Object.assign({ brightness: 100, contrast: 100, saturate: 100, warmth: 0, lift: 0, tint: null, clean: 0, grain: 0 }, opts.adj || {}),
+    adj: Object.assign({ brightness: 100, contrast: 100, saturate: 100, warmth: 0, lift: 0, tint: null, clean: 0, grain: 0, romantic: 0, glow: 0 }, opts.adj || {}),
     cut: null, scene: null, proc: null, hasAlpha: !!opts.hasAlpha, base: null,
     frame: this.frameOn ? (this.frameDefault || null) : null
   };
@@ -561,7 +561,7 @@ Ed.adjFlat = function (a) {
   a = a || {};
   return (a.brightness == null || a.brightness === 100) && (a.contrast == null || a.contrast === 100) &&
     (a.saturate == null || a.saturate === 100) && !a.warmth && !a.lift && !a.tint &&
-    !a.clean && !a.grain;
+    !a.clean && !a.grain && !a.romantic && !a.glow;
 };
 
 /* ── 뽀용 화이트(clean) · 그레인 — 영상 레시피(clean 84 · 그레인 +19) 실측 커브 ──
@@ -586,6 +586,158 @@ Ed.cleanLUT = function (clean) {
     }
     return t;
   });
+};
+
+/* ── 로맨틱(romantic) · 글로우(번짐) — 영상 레시피(romantic 60 · 번짐 +20) 실측 ──
+   아래 ROM_CURVE는 원본↔보정본(같은 화면의 비포/애프터, 0.99 정합) 대응 픽셀에서 채널별로 뽑은
+   실제 톤 커브다. 중간톤은 차분하게 가라앉고(R -14 / G·B -21 @128) 화이트는 그대로 살아 있어
+   ‘은은하고 깊은 로즈 톤’이 되고, 하이라이트는 글로우로 번지게 얹는다. */
+const ROM_X = [0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 255];
+const ROM_CURVE = {
+  R: [2.0, 11.7, 25.5, 41.8, 56.1, 69.4, 83.4, 98.6, 113.6, 128.3, 144.3, 162.6, 182.1, 204.9, 225.3, 252],
+  G: [1.8, 12.7, 26.4, 39.4, 53.9, 66.5, 80.3, 93.7, 106.9, 122.6, 137.7, 154.9, 175.4, 203.6, 223.9, 250],
+  B: [1.6, 13.1, 26.6, 40.9, 54.4, 67.0, 80.0, 92.8, 107.2, 121.4, 137.6, 155.4, 178.5, 203.4, 227.3, 250]
+};
+const ROM_REF = 60;      // 이 커브가 곧 영상의 romantic 60
+const ROM_SAT = 0.90;    // 색을 살짝 눌러 부드러운 파스텔로
+const ROM_SOFT = 0.14;   // 로맨틱 60일 때 부드러운 초점(블러 혼합) 정도
+const ROM_LIFT = -2;     // 영상과 같은 전체 밝기로 미세 보정(레벨)
+const GLOW_T = 0.60;     // 글로우로 뽑아낼 하이라이트 기준 밝기
+const GLOW_MAX = 0.95;   // 글로우 100일 때 번짐 세기(스크린 블렌드 계수)
+
+Ed.romanticLUT = function (romantic) {
+  const m = Math.max(0, romantic) / ROM_REF;
+  return ['R', 'G', 'B'].map(k => {
+    const y = ROM_CURVE[k];
+    const t = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++) {
+      let i = 0;
+      while (i < ROM_X.length - 2 && v > ROM_X[i + 1]) i++;
+      const x0 = ROM_X[i], x1 = ROM_X[i + 1];
+      let f = (v - x0) / (x1 - x0);
+      f = f * f * (3 - 2 * f);                       // smoothstep — 계단 없이 부드럽게
+      const out = y[i] + (y[i + 1] - y[i]) * f;
+      t[v] = v + m * (out - v) + ROM_LIFT * m;
+    }
+    return t;
+  });
+};
+
+/* 부드러운 초점 — 살짝 번진 복사본과 섞어 로컬 대비를 낮춘다(드리미한 로맨틱 룩) */
+Ed.softFocus = function (px, w, h, amt) {
+  const a = Math.max(0, Math.min(1, amt));
+  if (a <= 0) return;
+  const d = 2;
+  const gw = Math.max(2, Math.ceil(w / d)), gh = Math.max(2, Math.ceil(h / d));
+  const r = Math.max(1, Math.round(Math.min(gw, gh) / 140) + 1);
+  const chs = [];
+  for (let c = 0; c < 3; c++) {
+    const buf = new Float32Array(gw * gh);
+    for (let gy = 0; gy < gh; gy++) {
+      const y0 = gy * d, y1 = Math.min(h, y0 + d);
+      for (let gx = 0; gx < gw; gx++) {
+        const x0 = gx * d, x1 = Math.min(w, x0 + d);
+        let s = 0, n = 0;
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { s += px[(y * w + x) * 4 + c]; n++; }
+        buf[gy * gw + gx] = n ? s / n : 0;
+      }
+    }
+    chs.push(boxBlurF(buf, gw, gh, r, 2));
+  }
+  for (let y = 0; y < h; y++) {
+    const fy = Math.min(gh - 1.001, y / d), y0 = fy | 0, ty = fy - y0, y1 = Math.min(gh - 1, y0 + 1);
+    for (let x = 0; x < w; x++) {
+      const fx = Math.min(gw - 1.001, x / d), x0 = fx | 0, tx = fx - x0, x1 = Math.min(gw - 1, x0 + 1);
+      const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+      const i00 = y0 * gw + x0, i10 = y0 * gw + x1, i01 = y1 * gw + x0, i11 = y1 * gw + x1;
+      const i = (y * w + x) * 4;
+      if (px[i + 3] === 0) continue;
+      for (let c = 0; c < 3; c++) {
+        const b = chs[c][i00] * w00 + chs[c][i10] * w10 + chs[c][i01] * w01 + chs[c][i11] * w11;
+        px[i + c] += (b - px[i + c]) * a;
+      }
+    }
+  }
+};
+
+/* 박스 블러(가로·세로 분리, 여러 패스) — 글로우용. iOS에서도 빠른 순수 배열 연산 */
+function boxBlurF(src, w, h, r, pass) {
+  let a = src;
+  r = Math.max(1, r | 0);
+  for (let p = 0; p < pass; p++) {
+    const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+    const inv = 1 / (2 * r + 1);
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      let s = 0;
+      for (let x = -r; x <= r; x++) s += a[row + (x < 0 ? 0 : x > w - 1 ? w - 1 : x)];
+      for (let x = 0; x < w; x++) {
+        tmp[row + x] = s * inv;
+        s -= a[row + (x - r < 0 ? 0 : x - r)];
+        s += a[row + (x + r + 1 > w - 1 ? w - 1 : x + r + 1)];
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      for (let y = -r; y <= r; y++) s += tmp[(y < 0 ? 0 : y > h - 1 ? h - 1 : y) * w + x];
+      for (let y = 0; y < h; y++) {
+        out[y * w + x] = s * inv;
+        s -= tmp[(y - r < 0 ? 0 : y - r) * w + x];
+        s += tmp[(y + r + 1 > h - 1 ? h - 1 : y + r + 1) * w + x];
+      }
+    }
+    a = out;
+  }
+  return a;
+}
+
+/* 글로우(번짐) — 하이라이트만 뽑아 넓게 번지게 한 뒤 스크린 블렌드로 빛을 얹는다 */
+Ed.addGlow = function (px, w, h, amount) {
+  const k = Math.max(0, Math.min(100, amount)) / 100;
+  if (k <= 0) return;
+  const d = 3;                                     // 1/3 해상도에서 계산(빠르고 충분히 부드러움)
+  const gw = Math.max(2, Math.ceil(w / d)), gh = Math.max(2, Math.ceil(h / d));
+  const hl = new Float32Array(gw * gh);
+  const T = GLOW_T, span = 1 - T;
+  for (let gy = 0; gy < gh; gy++) {
+    const y0 = gy * d, y1 = Math.min(h, y0 + d);
+    for (let gx = 0; gx < gw; gx++) {
+      const x0 = gx * d, x1 = Math.min(w, x0 + d);
+      let s = 0, n = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * w + x) * 4;
+          const l = (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) / 255;
+          s += l > T ? (l - T) / span : 0; n++;
+        }
+      }
+      hl[gy * gw + gx] = n ? s / n : 0;
+    }
+  }
+  const r1 = Math.max(1, Math.round(Math.max(gw, gh) / 46));
+  const b1 = boxBlurF(hl, gw, gh, r1, 2);          // 좁게 번지는 빛
+  const b2 = boxBlurF(hl, gw, gh, Math.max(2, r1 * 3), 2);
+  const b3 = boxBlurF(hl, gw, gh, Math.max(3, r1 * 8), 1);   // 넓게 감도는 빛
+  const amp = k * GLOW_MAX;
+  for (let y = 0; y < h; y++) {
+    const fy = Math.min(gh - 1.001, y / d), y0 = fy | 0, ty = fy - y0, y1 = Math.min(gh - 1, y0 + 1);
+    for (let x = 0; x < w; x++) {
+      const fx = Math.min(gw - 1.001, x / d), x0 = fx | 0, tx = fx - x0, x1 = Math.min(gw - 1, x0 + 1);
+      const i00 = y0 * gw + x0, i10 = y0 * gw + x1, i01 = y1 * gw + x0, i11 = y1 * gw + x1;
+      const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+      const gv = (0.52 * (b1[i00] * w00 + b1[i10] * w10 + b1[i01] * w01 + b1[i11] * w11)
+        + 0.31 * (b2[i00] * w00 + b2[i10] * w10 + b2[i01] * w01 + b2[i11] * w11)
+        + 0.17 * (b3[i00] * w00 + b3[i10] * w10 + b3[i01] * w01 + b3[i11] * w11));
+      if (gv <= 0) continue;
+      const s = Math.min(1, gv * amp * 2.6);
+      if (s <= 0) continue;
+      const i = (y * w + x) * 4;
+      if (px[i + 3] === 0) continue;
+      px[i] += (255 - px[i]) * s;
+      px[i + 1] += (255 - px[i + 1]) * s;
+      px[i + 2] += (255 - px[i + 2]) * s;
+    }
+  }
 };
 
 /* 그레인 — 같은 사진·같은 값이면 늘 같은 무늬(미리보기·내보내기 동일) */
@@ -639,6 +791,8 @@ Ed.processPhoto = function (fast, target) {
   const tint = a.tint || null;
   const clean = a.clean || 0;
   const grain = a.grain || 0;
+  const romantic = a.romantic || 0;
+  const glow = a.glow || 0;
   if (this.adjFlat(a)) { p.proc = null; p.pw = srcC.width; p.ph = srcC.height; return; }
 
   const w = srcC.width, h = srcC.height;
@@ -653,12 +807,15 @@ Ed.processPhoto = function (fast, target) {
   const add = (b - 100) * 1.7;
   const lut = new Uint8ClampedArray(256);
   for (let v = 0; v < 256; v++) lut[v] = f * (v + add - 128) + 128;
-  // 뽀용 화이트(clean) — 밝기/대비 위에 채널별로 얹는다(픽셀 1회 통과)
+  // 뽀용 화이트(clean) · 로맨틱(romantic) — 밝기/대비 위에 채널별로 얹는다(픽셀 1회 통과)
   const cl = clean > 0 ? Ed.cleanLUT(clean) : null;
-  const lutR = cl ? lut.map(v => cl[0][v]) : lut;
-  const lutG = cl ? lut.map(v => cl[1][v]) : lut;
-  const lutB = cl ? lut.map(v => cl[2][v]) : lut;
-  const sat = (sa / 100) * (clean > 0 ? 1 + (Math.max(0, clean) / CLEAN_REF) * (CLEAN.sat - 1) : 1);
+  const rl = romantic > 0 ? Ed.romanticLUT(romantic) : null;
+  let lutR = lut, lutG = lut, lutB = lut;
+  if (cl) { lutR = lutR.map(v => cl[0][v]); lutG = lutG.map(v => cl[1][v]); lutB = lutB.map(v => cl[2][v]); }
+  if (rl) { lutR = lutR.map(v => rl[0][v]); lutG = lutG.map(v => rl[1][v]); lutB = lutB.map(v => rl[2][v]); }
+  const sat = (sa / 100)
+    * (clean > 0 ? 1 + (Math.max(0, clean) / CLEAN_REF) * (CLEAN.sat - 1) : 1)
+    * (romantic > 0 ? 1 + (Math.max(0, romantic) / ROM_REF) * (ROM_SAT - 1) : 1);
   const wR = wm * 0.30, wG = wm * 0.10, wB = -wm * 0.30;
   const doSat = sat !== 1, doWm = wm !== 0, doLift = lift !== 0;
   for (let i = 0; i < px.length; i += 4) {
@@ -672,6 +829,8 @@ Ed.processPhoto = function (fast, target) {
     if (doLift) { r += lift; g += lift; bl += lift; }
     px[i] = r; px[i + 1] = g; px[i + 2] = bl;
   }
+  if (romantic > 0) Ed.softFocus(px, w, h, (Math.max(0, romantic) / ROM_REF) * ROM_SOFT);
+  if (glow > 0) Ed.addGlow(px, w, h, glow);
   if (grain > 0) Ed.addGrain(px, w, h, grain);
   ctx.putImageData(img, 0, 0);
   if (tint && tint.c) {
