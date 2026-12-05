@@ -52,6 +52,7 @@ function applyWarm(id, strength) {
   const w = WARM_PRESETS[id] || WARM_PRESETS.cozy;
   ST.warm = id;
   Ed.applyAdj({
+    clean: 0,   // 뽀용 화이트(clean)와 겹치지 않게
     brightness: 100 + (w.brightness - 100) * k,
     contrast: 100 + (w.contrast - 100) * k,
     saturate: 100 + (w.saturate - 100) * k,
@@ -1297,7 +1298,11 @@ function bindPanel() {
     else if (a === 'pw-preset') {
       if (!Ed.photo) { toast('먼저 사진을 불러와 주세요'); return; }
       ST.pwItem = 'clean'; ST.pwClean = PW_CLEAN; ST.pwGrain = PW_GRAIN;
-      adjSoon({ clean: PW_CLEAN, grain: PW_GRAIN });
+      ST.warm = null;   // 웜톤과 겹치지 않게 — 영상과 같은 ‘clean’ 단독 톤
+      adjSoon({
+        clean: PW_CLEAN, grain: PW_GRAIN,
+        brightness: 100, contrast: 100, saturate: 100, warmth: 0, lift: 0, tint: null
+      });
       renderPanel();
       toast('뽀용 화이트 — clean 84 · 그레인 +19');
     }
