@@ -511,7 +511,7 @@ Ed.makePhoto = function (img, opts) {
   const p = {
     img, ew: img.naturalWidth || img.width, eh: img.naturalHeight || img.height,
     scale: opts.scale || 1, ox: 0, oy: 0, mode: opts.mode || 'cover', fill: PAL.cream,
-    adj: Object.assign({ brightness: 100, contrast: 100, saturate: 100, warmth: 0, lift: 0, tint: null }, opts.adj || {}),
+    adj: Object.assign({ brightness: 100, contrast: 100, saturate: 100, warmth: 0, lift: 0, tint: null, clean: 0, grain: 0 }, opts.adj || {}),
     cut: null, scene: null, proc: null, hasAlpha: !!opts.hasAlpha, base: null,
     frame: this.frameOn ? (this.frameDefault || null) : null
   };
@@ -551,12 +551,57 @@ Ed.setCellPhoto = function (idx, img, opts) {
 Ed.processAll = function (fast) {
   this.cells.forEach(c => {
     if (!c) return;
-    const a = c.adj || {};
-    const flat = (a.brightness == null || a.brightness === 100) && (a.contrast == null || a.contrast === 100) &&
-      (a.saturate == null || a.saturate === 100) && !a.warmth && !a.lift && !a.tint;
-    if (flat) { c.proc = null; return; }
+    if (Ed.adjFlat(c.adj)) { c.proc = null; return; }
     this.processPhoto(fast, c);
   });
+};
+
+/* 보정값이 전부 기본값인지 */
+Ed.adjFlat = function (a) {
+  a = a || {};
+  return (a.brightness == null || a.brightness === 100) && (a.contrast == null || a.contrast === 100) &&
+    (a.saturate == null || a.saturate === 100) && !a.warmth && !a.lift && !a.tint &&
+    !a.clean && !a.grain;
+};
+
+/* ── 뽀용 화이트(clean) · 그레인 — 영상 레시피(clean 84 · 그레인 +19) 실측 커브 ──
+   u' = kb + (1-kb)·u^(1/g)          감마로 미드톤을 크게 들어올리고 블랙은 살짝 조인다
+   채널 게인(R·G·B 미세 조정)        누런 기운을 걷어내고 화이트 밸런스를 맑게
+   채도 0.705                        색을 살짝 눌러 깨끗한 화이트로
+   위 값은 원본→보정본 픽셀 회귀(대응 15만 픽셀, RMSE 6.9)로 맞춘 ‘clean 84’ 실측값. */
+const CLEAN = { g: 2.0174, kb: -0.2404, sat: 0.7049, kr: 1.0299, kg: 1.0055, kbch: 1.0034 };
+const CLEAN_REF = 84;   // 이 커브가 곧 영상의 clean 84
+const GRAIN_MAX = 34;   // 그레인 100일 때 노이즈 진폭(레벨)
+
+Ed.cleanLUT = function (clean) {
+  const c = CLEAN, m = Math.max(0, clean) / CLEAN_REF;
+  const gains = [c.kr, c.kg, c.kbch];
+  return gains.map(gn => {
+    const t = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++) {
+      let u = Math.pow(v / 255, 1 / c.g);
+      u = c.kb + (1 - c.kb) * u;
+      const out = Math.min(255, Math.max(0, u * 255 * gn));
+      t[v] = v + m * (out - v);
+    }
+    return t;
+  });
+};
+
+/* 그레인 — 같은 사진·같은 값이면 늘 같은 무늬(미리보기·내보내기 동일) */
+Ed.addGrain = function (px, w, h, amount) {
+  const amp = (amount / 100) * GRAIN_MAX;
+  if (amp <= 0) return;
+  let s = (0x9E3779B9 ^ (w * 73856093) ^ (h * 19349663)) >>> 0;
+  const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return (s / 4294967296) * 2 - 1; };
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] === 0) { rnd(); continue; }
+    const n = rnd();
+    const l = (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) / 255;
+    const wgt = 0.42 + 0.58 * (1 - Math.abs(l * 2 - 1));   // 미드톤에서 또렷, 극단에서 잦아듦
+    const d = n * amp * wgt;
+    px[i] += d * 0.92; px[i + 1] += d; px[i + 2] += d * 1.07;
+  }
 };
 
 /* 보정 적용 (ctx.filter 미사용 — 픽셀 연산, iOS Safari에서도 내보내기와 동일) */
@@ -592,8 +637,9 @@ Ed.processPhoto = function (fast, target) {
   const wm = a.warmth == null ? 0 : a.warmth;
   const lift = a.lift || 0;
   const tint = a.tint || null;
-  const flat = (b === 100 && ct === 100 && sa === 100 && wm === 0 && !lift && !tint);
-  if (flat) { p.proc = null; p.pw = srcC.width; p.ph = srcC.height; return; }
+  const clean = a.clean || 0;
+  const grain = a.grain || 0;
+  if (this.adjFlat(a)) { p.proc = null; p.pw = srcC.width; p.ph = srcC.height; return; }
 
   const w = srcC.width, h = srcC.height;
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -607,11 +653,17 @@ Ed.processPhoto = function (fast, target) {
   const add = (b - 100) * 1.7;
   const lut = new Uint8ClampedArray(256);
   for (let v = 0; v < 256; v++) lut[v] = f * (v + add - 128) + 128;
-  const sat = sa / 100, wR = wm * 0.30, wG = wm * 0.10, wB = -wm * 0.30;
+  // 뽀용 화이트(clean) — 밝기/대비 위에 채널별로 얹는다(픽셀 1회 통과)
+  const cl = clean > 0 ? Ed.cleanLUT(clean) : null;
+  const lutR = cl ? lut.map(v => cl[0][v]) : lut;
+  const lutG = cl ? lut.map(v => cl[1][v]) : lut;
+  const lutB = cl ? lut.map(v => cl[2][v]) : lut;
+  const sat = (sa / 100) * (clean > 0 ? 1 + (Math.max(0, clean) / CLEAN_REF) * (CLEAN.sat - 1) : 1);
+  const wR = wm * 0.30, wG = wm * 0.10, wB = -wm * 0.30;
   const doSat = sat !== 1, doWm = wm !== 0, doLift = lift !== 0;
   for (let i = 0; i < px.length; i += 4) {
     if (px[i + 3] === 0) continue;
-    let r = lut[px[i]], g = lut[px[i + 1]], bl = lut[px[i + 2]];
+    let r = lutR[px[i]], g = lutG[px[i + 1]], bl = lutB[px[i + 2]];
     if (doSat) {
       const gy = 0.299 * r + 0.587 * g + 0.114 * bl;
       r = gy + (r - gy) * sat; g = gy + (g - gy) * sat; bl = gy + (bl - gy) * sat;
@@ -620,6 +672,7 @@ Ed.processPhoto = function (fast, target) {
     if (doLift) { r += lift; g += lift; bl += lift; }
     px[i] = r; px[i + 1] = g; px[i + 2] = bl;
   }
+  if (grain > 0) Ed.addGrain(px, w, h, grain);
   ctx.putImageData(img, 0, 0);
   if (tint && tint.c) {
     ctx.save();

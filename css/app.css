@@ -322,6 +322,40 @@ input[type=range]::-webkit-slider-thumb{
 .adj-grid .field-row{margin:3px 0;}
 .adj-grid label{min-width:34px;}
 
+/* ---------- 뽀용 화이트 (clean · 그레인 눈금 조절) ---------- */
+.pw-hint{font-weight:600;letter-spacing:0;color:#B9B2A3;margin-left:4px;}
+.chip.pw-apply{background:var(--ink);color:#fff;border-color:var(--ink);}
+.chip.pw-apply:active{background:var(--pink);color:#fff;}
+.pw-row{display:flex;gap:6px;margin:0 0 2px;}
+.pw-row.off{opacity:.45;pointer-events:none;}
+.pw-item{
+  flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:1px;
+  border:1.5px solid #E6E0D3;background:#fff;padding:7px 4px 6px;
+}
+.pw-item .pw-ic{font-size:13px;line-height:1;color:#B9B2A3;}
+.pw-item .pw-nm{font-size:10.5px;font-weight:800;color:var(--ink-soft);letter-spacing:.3px;}
+.pw-item .pw-val{font-size:14px;font-weight:800;color:#B9B2A3;line-height:1.15;}
+.pw-item.on{border:2px solid #F291BE;background:#FFF7FB;padding:6.5px 3.5px 5.5px;}
+.pw-item.on .pw-ic{color:var(--pink);}
+.pw-item.on .pw-nm{color:var(--ink);}
+.pw-item.on .pw-val{color:#D6417F;}
+.pw-slider{margin:3px 0 10px;}
+.pw-slider.off{opacity:.45;pointer-events:none;}
+.pw-ruler{position:relative;height:30px;touch-action:none;cursor:ew-resize;}
+.pw-ticks{
+  position:absolute;left:0;right:0;bottom:0;height:17px;
+  display:flex;align-items:flex-end;justify-content:space-between;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);
+          mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);
+}
+.pw-ticks i{width:1px;background:#C4BDAD;display:block;}
+.pw-dot{
+  position:absolute;top:1px;width:9px;height:9px;margin-left:-4.5px;
+  background:var(--ink);border-radius:50%;transition:left .05s linear;
+}
+.pw-dot::after{content:'';position:absolute;left:3.75px;top:9px;width:1.5px;height:5px;background:var(--ink);}
+.pw-ruler.drag .pw-dot{transition:none;}
+
 /* ---------- 콜라주 칸 선택 ---------- */
 .lay-row{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-bottom:6px;}
 .lay{

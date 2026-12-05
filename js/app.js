@@ -17,6 +17,9 @@ const ST = {
   cutTol: 46,
   warm: 'cozy',
   warmStrength: 75,
+  pwItem: 'clean',
+  pwClean: 84,
+  pwGrain: 19,
   scene: 'black',
   draftText: '크로플',
   preset: TEXT_PRESETS[0],
@@ -61,6 +64,18 @@ function applyWarm(id, strength) {
 function warmOff() {
   const p = Ed.photo; if (!p) return;
   Ed.applyAdj({ brightness: 100, contrast: 100, saturate: 100, warmth: 0, lift: 0, tint: null });
+}
+
+/* 뽀용 화이트 — 선택된 항목(clean / 그레인)의 수치만 바꾼다 */
+function setPwValue(key, v) {
+  if (!Ed.photo) return;
+  v = Math.max(0, Math.min(100, Math.round(v)));
+  if (key === 'grain') ST.pwGrain = v; else ST.pwClean = v;
+  adjSoon({ [key]: v });
+  const valEl = document.getElementById(key === 'grain' ? 'pwValGrain' : 'pwValClean');
+  if (valEl) valEl.textContent = key === 'grain' ? '+' + v : String(v);
+  const dot = document.getElementById('pwDot');
+  if (dot) dot.style.left = v + '%';
 }
 
 /* 사진 탭에서 보정값이 바뀌면 40ms 묶어서 픽셀 처리 */
@@ -901,11 +916,27 @@ function renderPanel() {
   p.scrollTop = keep;
 }
 
+/** 뽀용 화이트 — 영상 레시피(clean 84 · 그레인 +19) */
+const PW_CLEAN = 84, PW_GRAIN = 19;
+function pwRulerHTML(key, val) {
+  const ticks = Array.from({ length: 41 }, (_, i) => {
+    const h = i % 10 === 0 ? 15 : i % 5 === 0 ? 10 : 6;
+    return `<i style="height:${h}px"></i>`;
+  }).join('');
+  return `<div class="pw-ruler" id="pwRuler" data-pw="${key}">
+    <div class="pw-ticks">${ticks}</div>
+    <div class="pw-dot" id="pwDot" style="left:${Math.max(0, Math.min(100, val))}%"></div>
+  </div>`;
+}
+
 /* ----- 사진 ----- */
 function panelPhoto() {
   const p = Ed.photo;
   const anyP = Ed.cells.some(Boolean);
   const adj = (p && p.adj) || { brightness: 100, contrast: 100, saturate: 100, warmth: 0 };
+  const cleanV = Math.round(adj.clean || 0), grainV = Math.round(adj.grain || 0);
+  const selKey = ST.pwItem === 'grain' ? 'grain' : 'clean';
+  const selVal = selKey === 'grain' ? grainV : cleanV;
   const ratios = [['orig', '원본'], ['1:1', '1:1'], ['4:5', '4:5'], ['9:16', '9:16']];
   const fills = [['#FFFFFF', '화이트'], [PAL.cream, '크림'], [PAL.ink, '블랙'], [PAL.butter, '버터']];
   const adjRow = (key, label, min, max, val) => `<div class="field-row"><label>${label}</label>
@@ -916,6 +947,23 @@ function panelPhoto() {
     <button class="chip sm" data-act="pick">${anyP ? '사진 바꾸기' : '사진 불러오기'}</button></div>
   ${anyP ? '' : `<div class="photo-empty"><p>사진첩에서 한 장 골라주세요.<br>사진 없이 스티커만 얹어도 돼요.</p>
       <button class="btn lime wide" data-act="pick">사진 불러오기</button></div>`}
+
+  <div class="p-title">뽀용 화이트 <span class="pw-hint">깨끗한 화이트 보정</span></div>
+  <div class="row" style="margin-bottom:6px">
+    <button class="chip pw-apply" data-act="pw-preset">✦ 뽀용 화이트</button>
+    <button class="chip" data-act="pw-off">원본으로</button>
+  </div>
+  <div class="pw-row ${p ? '' : 'off'}">
+    <button class="pw-item ${selKey === 'clean' ? 'on' : ''}" data-pw="clean">
+      <span class="pw-ic">✦</span><span class="pw-nm">clean</span>
+      <span class="pw-val" id="pwValClean">${cleanV}</span>
+    </button>
+    <button class="pw-item ${selKey === 'grain' ? 'on' : ''}" data-pw="grain">
+      <span class="pw-ic">⁘</span><span class="pw-nm">그레인</span>
+      <span class="pw-val" id="pwValGrain">+${grainV}</span>
+    </button>
+  </div>
+  <div class="pw-slider ${p ? '' : 'off'}">${pwRulerHTML(selKey, selVal)}</div>
 
   <div class="p-title">원터치 보정</div>
   <div class="big-row">
@@ -1246,6 +1294,19 @@ function bindPanel() {
     else if (a === 'scene-off') { if (Ed.photo) { Ed.photo.scene = null; Ed.setFrameOn(!!Ed.frameDefault); Ed.render(); renderPanel(); } }
     else if (a === 'warm') { applyWarm(ST.warm || 'cozy', ST.warmStrength); renderPanel(); }
     else if (a === 'warm-off') { warmOff(); renderPanel(); }
+    else if (a === 'pw-preset') {
+      if (!Ed.photo) { toast('먼저 사진을 불러와 주세요'); return; }
+      ST.pwItem = 'clean'; ST.pwClean = PW_CLEAN; ST.pwGrain = PW_GRAIN;
+      adjSoon({ clean: PW_CLEAN, grain: PW_GRAIN });
+      renderPanel();
+      toast('뽀용 화이트 — clean 84 · 그레인 +19');
+    }
+    else if (a === 'pw-off') {
+      if (!Ed.photo) { toast('먼저 사진을 불러와 주세요'); return; }
+      ST.pwClean = 0; ST.pwGrain = 0;
+      adjSoon({ clean: 0, grain: 0 });
+      renderPanel();
+    }
     else if (a === 'paste') pasteImage();
     else if (a === 'frame-toggle') {
       if (Ed.photo) {
@@ -1303,6 +1364,38 @@ function bindPanel() {
     applyWarm(b.dataset.warm, ST.warmStrength);
     renderPanel();
   }));
+
+  /* 뽀용 화이트: 항목 선택 → 아래 눈금자로 조절 */
+  p.querySelectorAll('[data-pw]').forEach(b => b.addEventListener('click', () => {
+    if (!Ed.photo) { toast('먼저 사진을 불러와 주세요'); return; }
+    ST.pwItem = b.dataset.pw === 'grain' ? 'grain' : 'clean';
+    renderPanel();
+  }));
+  const ruler = p.querySelector('#pwRuler');
+  if (ruler) {
+    const key = ruler.dataset.pw === 'grain' ? 'grain' : 'clean';
+    const at = e => {
+      const r = ruler.getBoundingClientRect();
+      return ((e.clientX - r.left) / Math.max(1, r.width)) * 100;
+    };
+    let dragging = false;
+    ruler.addEventListener('pointerdown', e => {
+      if (!Ed.photo) { toast('먼저 사진을 불러와 주세요'); return; }
+      dragging = true; ruler.classList.add('drag');
+      try { ruler.setPointerCapture(e.pointerId); } catch (_) {}
+      setPwValue(key, at(e));
+      e.preventDefault();
+    });
+    ruler.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      setPwValue(key, at(e));
+      e.preventDefault();
+    });
+    const endDrag = () => { dragging = false; ruler.classList.remove('drag'); };
+    ruler.addEventListener('pointerup', endDrag);
+    ruler.addEventListener('pointercancel', endDrag);
+    ruler.addEventListener('lostpointercapture', endDrag);
+  }
   const rw = p.querySelector('#rngWarm');
   if (rw) rw.addEventListener('input', () => {
     ST.warmStrength = +rw.value;
