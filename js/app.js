@@ -191,6 +191,8 @@ function resetCellsView() {
     c.scene = null; c.cut = null; c.proc = null;
     c.mode = 'cover'; c.scale = 1; c.ox = 0; c.oy = 0;
   });
+  // proc를 비웠으니 얼굴 블러가 걸린 사진은 다시 처리해 둔다
+  Ed.processAll(false);
 }
 
 function applyTemplate(kind) {
@@ -960,6 +962,20 @@ function panelPhoto() {
   ${anyP ? '' : `<div class="photo-empty"><p>사진첩에서 한 장 골라주세요.<br>사진 없이 스티커만 얹어도 돼요.</p>
       <button class="btn lime wide" data-act="pick">사진 불러오기</button></div>`}
 
+  <div class="p-title">얼굴 가리기 <span class="pw-hint">자동 · 기기 안에서만</span>
+    <span class="fb-badge" id="fbBadge" ${FB.faceCount() ? '' : 'hidden'}>${FB.faceCount() ? '얼굴 ' + FB.faceCount() : ''}</span></div>
+  <div class="row" style="margin-bottom:6px">
+    <button class="chip ${FB.on ? 'on' : ''}" data-fb-toggle="1">${FB.on ? '✓ 자동 얼굴 블러' : '자동 얼굴 블러 꺼짐'}</button>
+  </div>
+  <div class="fb-grid ${FB.on ? '' : 'off'}">
+    ${[1, 2, 3].map(l => `<button class="fb-item ${FB.level === l ? 'on' : ''}" data-fb-level="${l}">
+        <b>${l}단계</b><span>${(FB.LEVELS[l] || {}).label || ''}</span></button>`).join('')}
+  </div>
+  <div class="row fb-shapes ${FB.on ? '' : 'off'}" style="margin:6px 0 0">
+    ${FB.SHAPES.map(([k, gl, lb]) => `<button class="chip sm ${FB.shape === k ? 'on' : ''}" data-fb-shape="${k}"><i class="fb-gl">${gl}</i>${lb}</button>`).join('')}
+  </div>
+  <p class="p-note" id="fbNote" style="margin:6px 0 10px">${FB.noteText()}</p>
+
   <div class="p-title">보정 <span class="pw-hint">뽀용 화이트 · 로맨틱</span></div>
   <div class="row" style="margin-bottom:6px">
     <button class="chip pw-apply" data-act="pw-preset">✦ 뽀용 화이트</button>
@@ -1374,6 +1390,21 @@ function bindPanel() {
       const el = selected();
       if (el && el.type === 'sticker') { el.tint = null; Ed.render(); renderPanel(); }
     }
+  }));
+
+  /* 얼굴 자동 블러 — 켜기 / 강도 3단계 / 모양 4종 */
+  p.querySelectorAll('[data-fb-toggle]').forEach(b => b.addEventListener('click', () => {
+    FB.on = !FB.on;
+    FB.reapply(); renderPanel();
+    toast(FB.on ? '자동 얼굴 블러 켰어요' : '자동 얼굴 블러 껐어요', 2200);
+  }));
+  p.querySelectorAll('[data-fb-level]').forEach(b => b.addEventListener('click', () => {
+    FB.level = +b.dataset.fbLevel || 2;
+    FB.reapply(); renderPanel();
+  }));
+  p.querySelectorAll('[data-fb-shape]').forEach(b => b.addEventListener('click', () => {
+    FB.shape = b.dataset.fbShape || 'circle';
+    FB.reapply(); renderPanel();
   }));
 
   p.querySelectorAll('[data-lay]').forEach(b => b.addEventListener('click', () => {

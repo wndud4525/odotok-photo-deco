@@ -513,6 +513,7 @@ Ed.makePhoto = function (img, opts) {
     scale: opts.scale || 1, ox: 0, oy: 0, mode: opts.mode || 'cover', fill: PAL.cream,
     adj: Object.assign({ brightness: 100, contrast: 100, saturate: 100, warmth: 0, lift: 0, tint: null, clean: 0, grain: 0, romantic: 0, glow: 0 }, opts.adj || {}),
     cut: null, scene: null, proc: null, hasAlpha: !!opts.hasAlpha, base: null,
+    faces: null, facesPending: false,   // 자동 얼굴 블러 — 감지된 얼굴 박스(0~1 정규화)
     frame: this.frameOn ? (this.frameDefault || null) : null
   };
   if (opts.frame !== undefined) p.frame = opts.frame;
@@ -536,6 +537,8 @@ Ed.setPhoto = function (img, opts) {
   }
   this.processPhoto();
   this.render();
+  // 사진을 올리면 브라우저 안에서 얼굴을 찾아 자동으로 가린다
+  if (typeof FB !== 'undefined') FB.request(p);
 };
 
 /* 칸에 사진 넣기 */
@@ -544,6 +547,7 @@ Ed.setCellPhoto = function (idx, img, opts) {
   if (idx < 0 || idx >= this.cells.length) return null;
   this.cells[idx] = this.makePhoto(img, Object.assign({ base: false }, opts || {}));
   this.activeCell = idx;
+  if (typeof FB !== 'undefined') FB.request(this.cells[idx]);
   return this.cells[idx];
 };
 
@@ -551,9 +555,14 @@ Ed.setCellPhoto = function (idx, img, opts) {
 Ed.processAll = function (fast) {
   this.cells.forEach(c => {
     if (!c) return;
-    if (Ed.adjFlat(c.adj)) { c.proc = null; return; }
+    if (Ed.adjFlat(c.adj) && !this.faceBlurOn(c)) { c.proc = null; return; }
     this.processPhoto(fast, c);
   });
+};
+
+/* 자동 얼굴 블러가 지금 이 사진에 걸려야 하는지 */
+Ed.faceBlurOn = function (p) {
+  return typeof FB !== 'undefined' && FB.active(p);
 };
 
 /* 보정값이 전부 기본값인지 */
@@ -793,7 +802,8 @@ Ed.processPhoto = function (fast, target) {
   const grain = a.grain || 0;
   const romantic = a.romantic || 0;
   const glow = a.glow || 0;
-  if (this.adjFlat(a)) { p.proc = null; p.pw = srcC.width; p.ph = srcC.height; return; }
+  const faceBlur = this.faceBlurOn(p);
+  if (this.adjFlat(a) && !faceBlur) { p.proc = null; p.pw = srcC.width; p.ph = srcC.height; return; }
 
   const w = srcC.width, h = srcC.height;
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -841,6 +851,8 @@ Ed.processPhoto = function (fast, target) {
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }
+  // 보정이 끝난 픽셀 위에 얼굴 블러를 얹는다(모양·강도는 언제든 다시 그림)
+  if (faceBlur) { try { FB.applyFaceBlur(ctx, c, p); } catch (e) { } }
   p.proc = c; p.pw = w; p.ph = h;
 };
 

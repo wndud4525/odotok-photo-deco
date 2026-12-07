@@ -390,6 +390,25 @@ input[type=range]::-webkit-slider-thumb{
 .chip.eye{border-color:var(--ink);background:#EAF6FF;}
 .chip.eye.on{background:var(--ink);color:#fff;}
 
+/* ---------- 자동 얼굴 블러 ---------- */
+.fb-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 2px;}
+.fb-grid.off{opacity:.45;pointer-events:none;}
+.fb-item{
+  display:flex;flex-direction:column;align-items:center;gap:1px;
+  border:1.5px solid #E6E0D3;background:#fff;padding:7px 4px 6px;
+}
+.fb-item b{font-size:12px;font-weight:800;color:var(--ink-soft);letter-spacing:.2px;}
+.fb-item span{font-size:10.5px;font-weight:700;color:#B9B2A3;}
+.fb-item.on{border:2px solid var(--ink);background:var(--butter);padding:6.5px 3.5px 5.5px;}
+.fb-item.on b{color:var(--ink);}
+.fb-item.on span{color:var(--ink-soft);}
+.fb-shapes.off{opacity:.45;pointer-events:none;}
+.fb-gl{font-style:normal;margin-right:4px;font-size:11px;line-height:1;}
+.fb-badge{
+  margin-left:6px;padding:1px 6px;border:1.5px solid var(--ink);background:var(--lime);
+  font-size:10px;font-weight:800;letter-spacing:0;vertical-align:1px;
+}
+
 /* 빠른 색 띠 (스티커·별 선택 시) */
 .quickc{
   position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:7;
