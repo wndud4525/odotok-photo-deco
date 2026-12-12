@@ -1108,8 +1108,9 @@ function panelText() {
     ${FONTS.map(f => {
         // lazy 폰트(대용량): 탭해서 실제로 쓸 때만 내려받고, 미리보기도 그 뒤에 바뀐다
         const pending = f.lazy && !ST.loadedFonts.has(f.name);
+        const ff = pending ? '' : ` style="font-family:'${f.name}'"`;
         return `<button class="font-chip ${(fam === f.name) ? 'on' : ''}"
-        data-font="${f.name}"${pending ? ' data-lazy="1"' : ''} style="font-family:'${pending ? 'inherit' : f.name}'">${f.name}<small>${f.group}${pending ? ' · 불러오기' : ''}</small></button>`;
+        data-font="${f.name}"${pending ? ' data-lazy="1"' : ''}${ff}>${f.name}<small>${f.group}${pending ? ' · 불러오기' : ''}</small></button>`;
       }).join('')}
   </div>
   <div class="field-row"><label>크기</label>
