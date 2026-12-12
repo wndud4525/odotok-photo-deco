@@ -279,8 +279,10 @@ Ed.addText = function (text, preset, opts) {
   const scaleRef = this.W / 1080;
   const el = Object.assign(baseProps(), {
     id: uid(), type: 'text', text: text || '크로플',
-    font: st.font || 'BM꾸불림체', weight: st.weight || null,
-    size: (st.size || 130) * scaleRef, color: st.color || PAL.ink,
+    font: opts.font || st.font || 'BM꾸불림체',
+    weight: opts.weight !== undefined ? opts.weight : (st.weight || null),
+    size: (st.size || 130) * scaleRef,
+    color: opts.color || st.color || PAL.ink,
     s1: st.s1 ? Object.assign({}, st.s1) : null,
     s2: st.s2 ? Object.assign({}, st.s2) : null,
     shadow: st.shadow ? Object.assign({}, st.shadow) : null,

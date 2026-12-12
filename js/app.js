@@ -1717,7 +1717,7 @@ function addTextFromPanel() {
   const el = selected();
   const pr = ST.preset;
   const draft = $('#taText') ? $('#taText').value : ST.draftText;
-  const e = Ed.addText(draft || '크로플', pr);
+  const e = Ed.addText(draft || '크로플', pr, { font: ST.font, color: ST.textColor });
   if (!draft) e.text = pr.sample || '크로플';
   e.font = ST.font; e.color = ST.textColor;
   ensureFont(e.font).then(() => Ed.render());
