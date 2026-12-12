@@ -1976,5 +1976,6 @@ window.addEventListener('orientationchange', () => setTimeout(fitStage, 250));
   renderPanel();
   ensureFont('BM꾸불림체');
   ensureFont('온글잎 쑴체');
+  ensureAllUsedFonts().then(() => Ed.render());   // 저장된 디자인 복원 시 쓰인 폰트(쭈굴토렌체 등)도 로드
   if (window.visualViewport) window.visualViewport.addEventListener('resize', fitStage);
 })();
