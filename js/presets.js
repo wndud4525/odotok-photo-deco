@@ -14,6 +14,7 @@ const SWATCHES = [
 ];
 
 const FONTS = [
+  {name:'쭈굴토렌체', group:'손글씨', weights:[400], lazy:true},
   {name:'BM꾸불림체', group:'손글씨', weights:[400]},
   {name:'온글잎 류류체', group:'손글씨', weights:[400]},
   {name:'감다살체', group:'손글씨', weights:[400]},

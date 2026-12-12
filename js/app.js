@@ -1105,8 +1105,12 @@ function panelText() {
   </div>
   <div class="p-title" style="margin:10px 0 6px">폰트</div>
   <div class="font-row">
-    ${FONTS.map(f => `<button class="font-chip ${(fam === f.name) ? 'on' : ''}"
-        data-font="${f.name}" style="font-family:'${f.name}'">${f.name}<small>${f.group}</small></button>`).join('')}
+    ${FONTS.map(f => {
+        // lazy 폰트(대용량): 탭해서 실제로 쓸 때만 내려받고, 미리보기도 그 뒤에 바뀐다
+        const pending = f.lazy && !ST.loadedFonts.has(f.name);
+        return `<button class="font-chip ${(fam === f.name) ? 'on' : ''}"
+        data-font="${f.name}"${pending ? ' data-lazy="1"' : ''} style="font-family:'${pending ? 'inherit' : f.name}'">${f.name}<small>${f.group}${pending ? ' · 불러오기' : ''}</small></button>`;
+      }).join('')}
   </div>
   <div class="field-row"><label>크기</label>
     <input type="range" id="rngSize" min="20" max="340" step="2" value="${clamp(size, 20, 340)}">
@@ -1533,6 +1537,7 @@ function bindPanel() {
 
   p.querySelectorAll('[data-font]').forEach(b => b.addEventListener('click', async () => {
     const fam = b.dataset.font;
+    if (b.dataset.lazy) toast(fam + ' 불러오는 중… (처음 한 번만 걸려요)');
     await ensureFont(fam);
     const el = selected();
     if (el && (isTextLike(el) || el.type === 'box' || el.type === 'deco')) {
