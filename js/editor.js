@@ -776,6 +776,7 @@ Ed.applyAdj = function (patch) {
 
 Ed.processPhoto = function (fast, target) {
   const p = target || this.photo; if (!p) return;
+  p._stamp = (p._stamp || 0) + 1;      // 내용이 바뀔 때마다 — 영역 블러 캐시 무효화용
   let srcC = p.cut || p.base;
   if (!srcC) { this.buildBaseFor(p); srcC = p.base; }
   if (!srcC) { p.proc = null; return; }
@@ -1767,7 +1768,7 @@ Ed.drawCollage = function (ctx, W, H) {
   ctx.fillStyle = (fr && fr.bg) || this.bg;
   ctx.fillRect(0, 0, W, H);
   const rects = this.cellRects(W, H);
-  const preview = !!this._preview;
+  const preview = !!this._preview && !this._noPreview;
   for (const R of rects) {
     const cell = this.cells[R.i];
     ctx.save();
@@ -1817,23 +1818,45 @@ Ed.drawCollage = function (ctx, W, H) {
     ctx.restore();
   }
   // 지금 고른 칸 표시 (미리보기에서만)
-  if (preview) {
-    const R = rects[this.activeCell];
-    if (R) {
-      ctx.save();
-      ctx.strokeStyle = this.cells[this.activeCell] ? '#B6D919' : '#8FC41A';
-      ctx.lineWidth = 6;
-      ctx.setLineDash(this.cells[this.activeCell] ? [] : [16, 10]);
-      ctx.strokeRect(R.x + 3, R.y + 3, R.w - 6, R.h - 6);
-      ctx.setLineDash([]);
-      ctx.restore();
-    }
-  }
+  if (preview) this.drawCollagePreview(ctx, W, H);
   if (fr && fr.bw) {
     const bw = fr.bw * W / 1080;
     ctx.strokeStyle = fr.bc || '#FFFFFF';
     ctx.lineWidth = bw;
     ctx.strokeRect(a.x - bw / 2, a.y - bw / 2, a.w + bw, a.h + bw);
+  }
+};
+
+/* 빈 칸 ＋ 표시 · 지금 고른 칸 테두리 (미리보기 전용) */
+Ed.drawCollagePreview = function (ctx, W, H) {
+  if (this._noPreview) return;
+  const rects = this.cellRects(W, H);
+  rects.forEach(R => {
+    if (this.cells[R.i]) return;
+    ctx.save();
+    ctx.fillStyle = '#FFFCF2';
+    ctx.fillRect(R.x, R.y, R.w, R.h);
+    ctx.setLineDash([12, 10]);
+    ctx.strokeStyle = 'rgba(20,17,14,.26)';
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(R.x + 6, R.y + 6, R.w - 12, R.h - 12);
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(20,17,14,.34)';
+    ctx.font = fontOfFamily('Pretendard', Math.min(R.w, R.h) * 0.16, 800);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('＋', R.x + R.w / 2, R.y + R.h / 2);
+    ctx.restore();
+  });
+  const R = rects[this.activeCell];
+  if (R) {
+    ctx.save();
+    ctx.strokeStyle = this.cells[this.activeCell] ? '#B6D919' : '#8FC41A';
+    ctx.lineWidth = 6;
+    ctx.setLineDash(this.cells[this.activeCell] ? [] : [16, 10]);
+    ctx.strokeRect(R.x + 3, R.y + 3, R.w - 6, R.h - 6);
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 };
 
@@ -1902,10 +1925,21 @@ Ed.drawPhoto = function (ctx, W, H) {
 Ed.drawScene = function (ctx, W, H, opt) {
   opt = opt || {};
   const prevPreview = this._preview;
+  const prevNoPreview = this._noPreview;
   this._preview = !!opt.overlay;
   ctx.save();
   ctx.clearRect(0, 0, W, H);
-  this.drawPhoto(ctx, W, H);
+  // 영역 블러가 칠해져 있으면 사진을 한 겹 따로 그려 블러를 굽고 얹는다
+  const s = opt.scale || 1;
+  let layered = false;
+  if (typeof BB !== 'undefined' && BB.hasStrokes()) {
+    try {
+      const layer = BB.layerFor(this, W, H, s);
+      if (layer) { ctx.drawImage(layer, 0, 0, W, H); layered = true; }
+    } catch (e) { }
+  }
+  if (!layered) this.drawPhoto(ctx, W, H);
+  if (layered && this._preview && this.cellCount() > 1) this.drawCollagePreview(ctx, W, H);
   for (const el of this.els) {
     ctx.save();
     ctx.translate(el.x, el.y);
@@ -1917,6 +1951,7 @@ Ed.drawScene = function (ctx, W, H, opt) {
   if (opt.overlay) this.drawSelection(ctx);
   ctx.restore();
   this._preview = prevPreview;
+  this._noPreview = prevNoPreview;
 };
 
 Ed.drawSelection = function (ctx) {
@@ -1977,6 +2012,6 @@ Ed.exportCanvas = function (factor) {
   cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d');
   ctx.scale(factor, factor);
-  this.drawScene(ctx, this.W, this.H, { overlay: false });
+  this.drawScene(ctx, this.W, this.H, { overlay: false, scale: factor });
   return cv;
 };

@@ -409,6 +409,35 @@ input[type=range]::-webkit-slider-thumb{
   font-size:10px;font-weight:800;letter-spacing:0;vertical-align:1px;
 }
 
+/* ---------- 영역 블러 (브러시 블러) ---------- */
+.bb-size{display:flex;align-items:center;gap:9px;margin:2px 0 6px;}
+.bb-prev{
+  flex:0 0 auto;width:60px;height:60px;border:1.5px solid #E6E0D3;background:#FFFDF7;
+  display:grid;place-items:center;overflow:hidden;
+}
+.bb-dot{
+  background:radial-gradient(circle at 34% 30%,#F7F4EC,#C9C2B3 72%,#B4AC9C);
+  border:1.5px solid var(--ink);border-radius:50%;
+}
+.bb-slider{flex:1 1 auto;min-width:0;}
+.bb-slider input[type=range]{width:100%;}
+.bb-size-t{
+  display:flex;justify-content:space-between;align-items:baseline;
+  font-size:10.5px;font-weight:700;color:var(--ink-soft);margin-top:1px;
+}
+.bb-size-t b{font-size:13.5px;font-weight:800;color:var(--ink);}
+/* 캔버스 위 브러시 크기 원 */
+.brushring{
+  position:absolute;z-index:8;pointer-events:none;border-radius:50%;
+  border:1.5px solid rgba(20,17,14,.92);
+  box-shadow:0 0 0 1.5px rgba(255,255,255,.85), inset 0 0 0 1.5px rgba(255,255,255,.85);
+}
+.brushring::after{
+  content:'';position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;
+  background:rgba(20,17,14,.65);border-radius:50%;
+}
+.brushring[hidden]{display:none;}
+
 /* 빠른 색 띠 (스티커·별 선택 시) */
 .quickc{
   position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:7;

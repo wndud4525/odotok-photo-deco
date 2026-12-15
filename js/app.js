@@ -543,10 +543,13 @@ async function ensureAllUsedFonts() {
 function selected() { return Ed.els.find(e => e.id === Ed.selId) || null; }
 function updateSelbar() {
   const el = selected();
-  $('#selbar').hidden = !el;
-  $('#selEditBtn').hidden = !el || !(el.type === 'text' || el.type === 'bubble' ||
+  $('#selbar').hidden = !el || BB.mode;
+  $('#selEditBtn').hidden = BB.mode || !el || !(el.type === 'text' || el.type === 'bubble' ||
     el.type === 'thought' || el.type === 'stack' || el.type === 'box' ||
     (el.type === 'deco' && ['datetag', 'badge', 'stamp', 'music', 'polaroid'].includes(el.kind)));
+  // 칠하는 중에는 위 ↺가 칠한 획을 되돌린다
+  const undoBtn = document.getElementById('btnUndo');
+  if (undoBtn) undoBtn.disabled = BB.mode ? !BB.count() : Ed.hist.length < 2;
   renderQuickColor();
 }
 
@@ -556,7 +559,7 @@ function renderQuickColor() {
   const box = $('#quickColor');
   if (!box) return;
   const el = selected();
-  const on = !Eye.active && !!el && (el.type === 'sticker' || (el.type === 'deco' && el.kind === 'star3d'));
+  const on = !Eye.active && !BB.mode && !!el && (el.type === 'sticker' || (el.type === 'deco' && el.kind === 'star3d'));
   if (!on) {
     if (!box.hidden) { box.hidden = true; box.innerHTML = ''; _qcKey = ''; }
     return;
@@ -593,6 +596,14 @@ cv.addEventListener('pointerdown', ev => {
   ev.preventDefault();
   try { cv.setPointerCapture(ev.pointerId); } catch (e) { }
   const p = canvasPos(ev);
+
+  // 영역 블러 칠하기 모드 — 요소 선택·드래그 대신 브러시로 칠한다
+  if (BB.mode) {
+    if (pointers.size) return;            // 한 손가락만
+    pointers.set(ev.pointerId, p);
+    if (!BB.begin(p.x, p.y)) toast('먼저 사진을 불러와 주세요');
+    return;
+  }
 
   // 스포이드 중 — 이 탭은 색만 뽑고 끝
   if (Eye.active) {
@@ -703,6 +714,11 @@ cv.addEventListener('pointermove', ev => {
   const p = canvasPos(ev);
   pointers.set(ev.pointerId, p);
 
+  if (BB.mode) {
+    BB.extend(p.x, p.y);
+    return;
+  }
+
   if (pinch) {
     const pts = Array.from(pointers.values());
     if (pts.length < 2) return;
@@ -763,6 +779,16 @@ cv.addEventListener('pointermove', ev => {
 function endPointer(ev) {
   if (!pointers.has(ev.pointerId)) return;
   pointers.delete(ev.pointerId);
+  if (BB.mode) {
+    BB.end();
+    updateSelbar();
+    const note = document.getElementById('bbNote');
+    if (note) note.textContent = BB.noteText();
+    const badge = document.getElementById('bbBadge');
+    if (badge) { const n = BB.count(); badge.textContent = n ? n + '획' : ''; badge.hidden = !n; }
+    renderPanel();
+    return;
+  }
   if (pinch) {
     if (pointers.size < 2) {
       if (pinch.moved) Ed.snapshot();
@@ -777,7 +803,7 @@ function endPointer(ev) {
 }
 cv.addEventListener('pointerup', endPointer);
 cv.addEventListener('pointercancel', endPointer);
-cv.addEventListener('pointerleave', ev => { if (drag || pinch) endPointer(ev); });
+cv.addEventListener('pointerleave', ev => { if (drag || pinch || BB.mode) endPointer(ev); });
 
 /* ---------- element actions ---------- */
 function deleteSel() {
@@ -854,6 +880,7 @@ async function onCellFiles(e) {
 $('#fileCollage').addEventListener('change', onCellFiles);
 $('#fileCollageMany').addEventListener('change', onCellFiles);
 $('#eyeCancel').addEventListener('click', () => { endEyedrop(); Ed.render(); renderPanel(); });
+$('#brushDone').addEventListener('click', () => { BB.exit(); Ed.render(); });
 
 /* 투명 PNG 붙여넣기 */
 async function pasteImage() {
@@ -976,6 +1003,8 @@ function panelPhoto() {
   </div>
   <p class="p-note" id="fbNote" style="margin:6px 0 10px">${FB.noteText()}</p>
 
+${bbSection()}
+
   <div class="p-title">보정 <span class="pw-hint">뽀용 화이트 · 로맨틱</span></div>
   <div class="row" style="margin-bottom:6px">
     <button class="chip pw-apply" data-act="pw-preset">✦ 뽀용 화이트</button>
@@ -1062,6 +1091,33 @@ function panelPhoto() {
   <div class="p-title">바탕색</div>
   ${colorCtl('bg', { palette: [PAL.white, PAL.cream, PAL.butter, PAL.ink, PAL.lime, PAL.pink, '#D9F99D', '#FEF3A1', '#FFD1DC', '#BAE6FD'] })}
   <p class="p-note">${Ed.photoMode ? '손가락으로 사진을 밀고, 두 손가락으로 확대·축소해요.' : '요소를 누르면 선택되고, 오른쪽 아래 네모를 끌면 크기·회전이 바뀌어요. 두 번 톡 누르면 글씨를 바로 고칠 수 있어요.'}</p>`;
+}
+
+/* ----- 영역 블러 (브러시 블러) ----- */
+function bbSection() {
+  const n = BB.count();
+  const d = Math.round(clamp(48 * Math.sqrt(BB.size / BB.SIZE_MAX), 6, 48));
+  return `  <div class="p-title">영역 블러 <span class="pw-hint">손가락으로 칠하기</span>
+    <span class="fb-badge" id="bbBadge" ${n ? '' : 'hidden'}>${n ? n + '획' : ''}</span></div>
+  <div class="row" style="margin-bottom:6px">
+    <button class="chip ${BB.mode ? 'on' : ''}" data-bb-mode="1">${BB.mode ? '✓ 칠하는 중 — 끝내기' : '🖌 영역 블러 칠하기'}</button>
+    ${n ? '<button class="chip sm" data-bb-undo="1">↶ 한 획 지우기</button>' : ''}
+    ${n ? '<button class="chip sm" data-bb-clear="1">칠한 곳 모두 지우기</button>' : ''}
+  </div>
+  <div class="row" style="margin-bottom:6px">
+    ${[1, 2, 3].map(l => `<button class="chip sm ${BB.level === l ? 'on' : ''}" data-bb-level="${l}">${l}단계 ${(BB.LEVELS[l] || {}).label || ''}</button>`).join('')}
+  </div>
+  <div class="bb-size">
+    <div class="bb-prev"><div class="bb-dot" style="width:${d}px;height:${d}px"></div></div>
+    <div class="bb-slider">
+      <input type="range" id="rngBrush" min="${BB.SIZE_MIN}" max="${BB.SIZE_MAX}" step="5" value="${BB.size}">
+      <div class="bb-size-t"><span>브러시 지름 <b id="valBrush">${BB.size}</b></span><span class="pw-hint">작게 ↔ 크게</span></div>
+    </div>
+  </div>
+  <div class="row" style="margin-bottom:4px">
+    ${BB.PRESETS.map(([l, v]) => `<button class="chip sm ${BB.size === v ? 'on' : ''}" data-bb-size="${v}">${l} ${v}</button>`).join('')}
+  </div>
+  <p class="p-note" id="bbNote" style="margin:2px 0 10px">${BB.noteText()}</p>`;
 }
 
 /* ----- 색 (선택한 요소의 색을 한자리에서) ----- */
@@ -1376,7 +1432,7 @@ function bindPanel() {
       } else toast('사진을 먼저 불러와 주세요');
     }
     else if (a === 'photomode') { Ed.photoMode = !Ed.photoMode; renderPanel(); toast(Ed.photoMode ? '사진 조정 모드 — 끌어서 이동' : '사진 조정 끝'); }
-    else if (a === 'delphoto') { Ed.photo = null; refreshView(); renderPanel(); }
+    else if (a === 'delphoto') { if (BB.mode) BB.setMode(false); Ed.photo = null; refreshView(); renderPanel(); }
     else if (a === 'clearall') {
       Ed.els = []; Ed.selId = null; Ed.snapshot(); refreshView(); renderPanel();
       toast('다 지웠어요 — ↺ 로 되돌릴 수 있어요');
@@ -1395,6 +1451,45 @@ function bindPanel() {
       const el = selected();
       if (el && el.type === 'sticker') { el.tint = null; Ed.render(); renderPanel(); }
     }
+  }));
+
+  /* 영역 블러 — 켜기 / 붓 크기 / 강도 / 되돌리기 */
+  p.querySelectorAll('[data-bb-mode]').forEach(b => b.addEventListener('click', () => {
+    if (!Ed.photo) { toast('먼저 사진을 불러와 주세요'); return; }
+    if (!BB.mode) {
+      if (Eye.active) { endEyedrop(); }
+      Ed.selId = null;
+    }
+    const on = BB.setMode(!BB.mode);
+    renderPanel();
+    Ed.render();
+    toast(on ? '영역 블러 — 사진 위를 손가락으로 칠해요' : '영역 블러 칠하기 끝', 2300);
+  }));
+  p.querySelectorAll('[data-bb-level]').forEach(b => b.addEventListener('click', () => {
+    BB.level = +b.dataset.bbLevel || 2;
+    BB.tick(); renderPanel();
+  }));
+  p.querySelectorAll('[data-bb-size]').forEach(b => b.addEventListener('click', () => {
+    BB.size = clamp(+b.dataset.bbSize || 170, BB.SIZE_MIN, BB.SIZE_MAX);
+    if (BB.mode) BB.showRing();
+    renderPanel();
+  }));
+  const rb = p.querySelector('#rngBrush');
+  if (rb) rb.addEventListener('input', () => {
+    BB.size = clamp(+rb.value, BB.SIZE_MIN, BB.SIZE_MAX);
+    const lab = p.querySelector('#valBrush'); if (lab) lab.textContent = BB.size;
+    const dot = p.querySelector('.bb-dot');
+    if (dot) {
+      const d = Math.round(clamp(48 * Math.sqrt(BB.size / BB.SIZE_MAX), 6, 48));
+      dot.style.width = dot.style.height = d + 'px';
+    }
+    if (BB.mode) BB.showRing();
+  });
+  p.querySelectorAll('[data-bb-undo]').forEach(b => b.addEventListener('click', () => {
+    if (BB.undo()) { renderPanel(); toast('한 획 지웠어요', 1800); }
+  }));
+  p.querySelectorAll('[data-bb-clear]').forEach(b => b.addEventListener('click', () => {
+    if (BB.clear()) { renderPanel(); toast('칠한 블러를 모두 지웠어요', 2000); }
   }));
 
   /* 얼굴 자동 블러 — 켜기 / 강도 3단계 / 모양 4종 */
@@ -1918,7 +2013,13 @@ $('#btnCopy').addEventListener('click', async () => {
 });
 
 /* ---------- undo / redo ---------- */
-$('#btnUndo').addEventListener('click', () => { Ed.undo(); refreshView(); renderPanel(); });
+$('#btnUndo').addEventListener('click', () => {
+  if (BB.mode && BB.count()) {
+    if (BB.undo()) { renderPanel(); toast('한 획 지웠어요', 1600); }
+    return;
+  }
+  Ed.undo(); refreshView(); renderPanel();
+});
 $('#btnRedo').addEventListener('click', () => { Ed.redo(); refreshView(); renderPanel(); });
 Ed.onChange = () => {
   $('#btnUndo').disabled = Ed.hist.length < 2;
@@ -1952,7 +2053,7 @@ async function loadManifests() {
   ST.manifests.line = a; ST.manifests.jelly = b; ST.manifests.bam = c;
 }
 
-window.addEventListener('resize', () => { fitStage(); });
+window.addEventListener('resize', () => { fitStage(); if (BB.mode) BB.showRing(); });
 window.addEventListener('orientationchange', () => setTimeout(fitStage, 250));
 
 (async function boot() {
