@@ -15,6 +15,8 @@ const SWATCHES = [
 
 const FONTS = [
   {name:'쭈굴토렌체', group:'손글씨', weights:[400], lazy:true},
+  {name:'그리운 체리 한스푼', group:'손글씨', weights:[400], lazy:true},
+  {name:'히조이', group:'손글씨', weights:[400,700]},
   {name:'BM꾸불림체', group:'손글씨', weights:[400]},
   {name:'온글잎 류류체', group:'손글씨', weights:[400]},
   {name:'감다살체', group:'손글씨', weights:[400]},
