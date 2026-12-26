@@ -100,7 +100,12 @@ const TEXT_PRESETS = [
    st:{color:PAL.ink, font:'조선굴림체', size:110}},
   {id:'chosun-cream', label:'조선굴림 크림', sample:'오늘의 기록',
    st:{color:PAL.ink, font:'조선굴림체', size:92,
-       bg:{c:PAL.cream, pad:0.32, r:0, bw:2, bc:PAL.ink}}}
+       bg:{c:PAL.cream, pad:0.32, r:0, bw:2, bc:PAL.ink}}},
+  /* 쥬류한끼 박스(@jooryuhankki) — 검정 직각 박스 위 흰 고딕, 촘촘한 줄간격, 줄마다 가운데 정렬 */
+  {id:'joryu-hankki', label:'쥬류한끼 박스', sample:'쥬류한끼',
+   sampleText:'여러분 이거 진짜 먹어보세요\n한 입 먹고 눈물 날 뻔\n사장님께 절할 뻔 했습니다\n⭐여기 인생 맛집 확정⭐\n((그리고 무엇보다 넘겨보쇼))',
+   st:{color:'#FFFFFF', font:'Pretendard', weight:600, size:44, lineH:1.08,
+       bg:{c:'#000000', pad:0.3, r:0, bw:0, a:0.92, joryu:'block'}}}
 ];
 
 /* 박스 프리셋 — 전부 완전 직각(radius 0) */

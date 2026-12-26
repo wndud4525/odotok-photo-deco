@@ -465,3 +465,10 @@ input[type=range]::-webkit-slider-thumb{
 }
 .eyebar[hidden]{display:none;}
 .eyebar .chip.sm{background:var(--lime);color:var(--ink);border-color:var(--lime);}
+
+/* 쥬류한끼 박스 설정 상자 */
+.joryu-box{border:1.5px solid var(--ink);background:#fff;padding:8px 8px 4px;margin:6px 0 8px;}
+.joryu-box .p-title{margin-top:0;}
+.joryu-box .field-row{margin:4px 0;}
+.joryu-box .field-row label{min-width:56px;}
+.joryu-box .row{margin-bottom:4px;}

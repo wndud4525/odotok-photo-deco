@@ -122,6 +122,8 @@ const uid = () => 'e' + (Ed.nextId++);
 function fontOf(el) {
   if (el.font === 'emoji') return `${el.size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
   const w = el.weight ? el.weight + ' ' : '';
+  // 쥬류한끼 박스 — 글 안의 ⭐·❌ 같은 컬러 이모지가 빈 네모로 깨지지 않게 이모지 폴백을 붙인다
+  if (isJoryu(el)) return `${w}${el.size}px "${el.font}", "Pretendard", "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji", sans-serif`;
   return `${w}${el.size}px "${el.font}", "Pretendard", sans-serif`;
 }
 function fontOfFamily(fam, size, weight) {
@@ -135,6 +137,13 @@ function strokePad(el) {
   return p * 0.6;
 }
 function bgPad(el) { return el.bg && el.bg.pad ? el.size * el.bg.pad : 0; }
+/* 쥬류한끼 박스 — 검정 직각 박스 위 흰 고딕, 촘촘한 줄간격 */
+function isJoryu(el) { return !!(el && el.type === 'text' && el.bg && el.bg.joryu); }
+function joryuBox(el) {
+  const m = measureText(el);
+  const pad = el.size * (el.bg.pad == null ? 0.3 : el.bg.pad);
+  return { bw: m.tw + pad * 2, bh: m.th, pad, m };
+}
 
 function measureText(el) {
   MEASURE.font = fontOf(el);
@@ -288,6 +297,7 @@ Ed.addText = function (text, preset, opts) {
     shadow: st.shadow ? Object.assign({}, st.shadow) : null,
     bg: st.bg ? Object.assign({}, st.bg) : null,
     hl: st.hl || null,
+    lineH: st.lineH || 1.16,
     x: opts.x != null ? opts.x : this.W / 2,
     y: opts.y != null ? opts.y : this.H / 2,
     presetId: preset ? preset.id : null
@@ -392,6 +402,17 @@ Ed.addDeco = function (kind, opts) {
   return this.push(el);
 };
 
+/* 쥬류한끼 박스 위치 버튼 — 상단 중앙(tc) / 우상단(tr) / 좌상단(tl) */
+Ed.joryuPlace = function (el, where) {
+  if (!isJoryu(el)) return;
+  const b = joryuBox(el);
+  const W = this.W;
+  const mx = W * 0.045, mt = W * 0.055;
+  if (where === 'tr') { el.x = W - mx - b.bw / 2; el.y = mt + b.bh / 2; }
+  else if (where === 'tl') { el.x = mx + b.bw / 2; el.y = mt + b.bh / 2; }
+  else { el.x = W / 2; el.y = mt + b.bh / 2; }
+  el.jAnchor = (where === 'tr' || where === 'tl') ? where : 'tc';
+};
 Ed.push = function (el) {
   this.els.push(el);
   this.selId = el.id;
@@ -1449,7 +1470,32 @@ function paintBubble(ctx, el) {
 function paintText(ctx, el) {
   const m = measureText(el);
   // 배경 박스 (직각 기본)
-  if (el.bg) {
+  if (el.bg && el.bg.joryu) {
+    // 쥬류한끼 박스 — 통 박스(원본 캡처) 또는 줄별 계단형 리본
+    const pad = el.size * (el.bg.pad == null ? 0.3 : el.bg.pad);
+    ctx.save();
+    ctx.globalAlpha = (el.bg.a == null ? 1 : el.bg.a);
+    ctx.fillStyle = el.bg.c || '#000000';
+    if (el.bg.joryu === 'line') {
+      MEASURE.font = fontOf(el);
+      const ext = m.lh * 0.075;                 // 줄 사이 빈 틈이 안 생기게 살짝 겹침
+      m.lines.forEach((l, i) => {
+        const lw = MEASURE.measureText(l.length ? l : ' ').width;
+        const y = -m.th / 2 + i * m.lh - ext / 2;
+        ctx.fillRect(-lw / 2 - pad, y, lw + pad * 2, m.lh + ext);
+      });
+    } else {
+      // 캡처 그대로 — 한 덩어리 검정 직각 박스, 세로는 줄 높이에 딱 맞게
+      ctx.fillRect(-m.tw / 2 - pad, -m.th / 2, m.tw + pad * 2, m.th);
+    }
+    if (el.bg.bw) {
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = el.bg.bw;
+      ctx.strokeStyle = el.bg.bc || PAL.ink;
+      ctx.strokeRect(-m.tw / 2 - pad, -m.th / 2, m.tw + pad * 2, m.th);
+    }
+    ctx.restore();
+  } else if (el.bg) {
     const pad = el.size * (el.bg.pad == null ? 0.3 : el.bg.pad);
     const bw = m.tw + pad * 2, bh = m.th + pad * 1.55;
     ctx.save();

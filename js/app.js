@@ -736,6 +736,7 @@ cv.addEventListener('pointermove', ev => {
       }
     } else if (pinch.target) {
       const el = pinch.target;
+      if (el.jAnchor) el.jAnchor = null;
       if (isTextLike(el)) {
         applySizeRatio(el, pinch.size0, pinch.size20, ratio);
       } else {
@@ -752,6 +753,7 @@ cv.addEventListener('pointermove', ev => {
   if (drag.mode === 'move') {
     drag.el.x = p.x + drag.ox;
     drag.el.y = p.y + drag.oy;
+    if (drag.el.jAnchor) drag.el.jAnchor = null;
     drag.moved = true;
   } else if (drag.mode === 'handle') {
     const el = drag.el;
@@ -759,6 +761,7 @@ cv.addEventListener('pointermove', ev => {
     const ratio = d / Math.max(12, drag.d0);
     if (drag.size0 != null) applySizeRatio(el, drag.size0, drag.size20, ratio);
     else el.scale = clamp(drag.scale0 * ratio, 0.15, 8);
+    if (isJoryu(el) && el.jAnchor) Ed.joryuPlace(el, el.jAnchor);
     el.rot = drag.rot0 + (Math.atan2(p.y - el.y, p.x - el.x) - drag.ang0);
     drag.moved = true;
   } else if (drag.mode === 'cell') {
@@ -1154,7 +1157,34 @@ function panelText() {
   const col = edit ? (el.color || PAL.ink) : ST.textColor;
   const isText = el && el.type === 'text';
   const canStyle = !el || ['text', 'bubble', 'thought', 'stack', 'box'].includes(el.type);
+  const jy = isJoryu(el) ? el : null;
+  const jmode = jy ? (jy.bg.joryu === 'line' ? 'line' : 'block') : 'block';
+  const jpad = jy ? (jy.bg.pad == null ? 0.3 : jy.bg.pad) : 0.3;
+  const jalpha = jy ? (jy.bg.a == null ? 1 : jy.bg.a) : 0.92;
+  const janchor = jy ? (jy.jAnchor || '') : '';
+  const joryuBlock = jy ? `
+  <div class="joryu-box">
+    <div class="p-title">쥬류한끼 박스 설정 <span class="p-note" style="margin:0">— 원클릭 위치</span></div>
+    <div class="row" style="margin:6px 0 6px">
+      <button class="chip sm ${janchor === 'tc' ? 'on' : ''}" data-jpos="tc">상단 중앙</button>
+      <button class="chip sm ${janchor === 'tr' ? 'on' : ''}" data-jpos="tr">우상단</button>
+      <button class="chip sm ${janchor === 'tl' ? 'on' : ''}" data-jpos="tl">좌상단</button>
+    </div>
+    <div class="row" style="margin:0 0 4px">
+      <button class="chip sm ${jmode === 'block' ? 'on' : ''}" data-jmode="block">통 박스</button>
+      <button class="chip sm ${jmode === 'line' ? 'on' : ''}" data-jmode="line">줄별 박스</button>
+    </div>
+    <div class="field-row"><label>좌우 여백</label>
+      <input type="range" id="rngJPad" min="5" max="80" step="1" value="${Math.round(jpad * 100)}">
+      <span class="val" id="valJPad">${Math.round(jpad * 100)}</span></div>
+    <div class="field-row"><label>배경 진하기</label>
+      <input type="range" id="rngJAlpha" min="40" max="100" step="1" value="${Math.round(jalpha * 100)}">
+      <span class="val" id="valJAlpha">${Math.round(jalpha * 100)}</span></div>
+    <p class="p-note" style="margin:2px 0 4px">글자 크기는 아래 ‘크기’ 슬라이더로 조절해요. 손가락으로 직접 끌어 옮길 수도 있어요.</p>
+  </div>` : '';
   const styleBlock = canStyle ? `
+  <div class="p-title" style="margin:6px 0 6px">쥬류한끼 박스 <span class="p-note" style="margin:0">— 검정 박스 · 흰 고딕 · 촘촘 줄간격</span></div>
+  <button class="btn wide ink" data-act="addjoryu" style="margin-bottom:8px">＋ 쥬류한끼 박스 문구 넣기</button>
   <div class="p-title" style="margin:6px 0 6px">오뜨 프리셋</div>
   <div class="preset-grid">
     ${TEXT_PRESETS.map(pr => presetCard(pr, isText ? el : null)).join('')}
@@ -1189,6 +1219,7 @@ function panelText() {
     <button class="chip lime" data-act="addtext" style="background:${PAL.lime}">＋ 글씨 넣기</button>
     ${edit ? '<button class="chip" data-act="del">선택 삭제</button>' : ''}
   </div>
+  ${joryuBlock}
   ${styleBlock}
   <p class="p-note" style="margin-top:8px">${edit ? '지금은 선택된 요소의 글씨를 고치는 중이에요. 두 번 톡 눌러도 바로 고칠 수 있어요.' : '프리셋을 누르면 새 글씨가 생겨요.'}</p>`;
 }
@@ -1438,6 +1469,7 @@ function bindPanel() {
       toast('다 지웠어요 — ↺ 로 되돌릴 수 있어요');
     }
     else if (a === 'addtext') addTextFromPanel();
+    else if (a === 'addjoryu') addJoryuText();
     else if (a === 'addbox') addBox(ST.boxColor, ST.boxStyle);
     else if (a === 'addstack') addStack();
     else if (a === 'addbubble') addBubble(ST.bubbleKind, ST.bubbleFill);
@@ -1601,7 +1633,7 @@ function bindPanel() {
   if (ta) {
     ta.addEventListener('input', () => {
       const el = selected();
-      if (el && hasText(el)) { el.text = ta.value; Ed.render(); }
+      if (el && hasText(el)) { el.text = ta.value; if (isJoryu(el) && el.jAnchor) Ed.joryuPlace(el, el.jAnchor); Ed.render(); }
       else ST.draftText = ta.value;
     });
     ta.addEventListener('change', () => { const el = selected(); if (el && hasText(el)) Ed.snapshot(); });
@@ -1625,6 +1657,46 @@ function bindPanel() {
     else el.bg = { c, pad: 0.32, r: 0, bw: 0 };
     Ed.snapshot(); Ed.render(); renderPanel();
   }));
+
+  /* 쥬류한끼 박스 — 원클릭 위치 / 박스 모양 / 여백 / 진하기 */
+  p.querySelectorAll('[data-jpos]').forEach(b => b.addEventListener('click', () => {
+    const el = selected();
+    if (!isJoryu(el)) { toast('먼저 쥬류한끼 박스를 넣어 주세요'); return; }
+    const at = b.dataset.jpos;
+    Ed.joryuPlace(el, at);
+    Ed.snapshot(); Ed.render(); renderPanel();
+    toast(at === 'tr' ? '우상단으로 붙였어요' : at === 'tl' ? '좌상단으로 붙였어요' : '상단 중앙으로 붙였어요', 1600);
+  }));
+  p.querySelectorAll('[data-jmode]').forEach(b => b.addEventListener('click', () => {
+    const el = selected();
+    if (!isJoryu(el)) return;
+    el.bg.joryu = b.dataset.jmode === 'line' ? 'line' : 'block';
+    if (el.jAnchor) Ed.joryuPlace(el, el.jAnchor);
+    Ed.snapshot(); Ed.render(); renderPanel();
+  }));
+  const rjp = p.querySelector('#rngJPad');
+  if (rjp) {
+    rjp.addEventListener('input', () => {
+      const el = selected();
+      if (!isJoryu(el)) return;
+      el.bg.pad = (+rjp.value) / 100;
+      if (el.jAnchor) Ed.joryuPlace(el, el.jAnchor);
+      const lab = p.querySelector('#valJPad'); if (lab) lab.textContent = rjp.value;
+      Ed.render();
+    });
+    rjp.addEventListener('change', () => { if (isJoryu(selected())) Ed.snapshot(); });
+  }
+  const rja = p.querySelector('#rngJAlpha');
+  if (rja) {
+    rja.addEventListener('input', () => {
+      const el = selected();
+      if (!isJoryu(el)) return;
+      el.bg.a = (+rja.value) / 100;
+      const lab = p.querySelector('#valJAlpha'); if (lab) lab.textContent = rja.value;
+      Ed.render();
+    });
+    rja.addEventListener('change', () => { if (isJoryu(selected())) Ed.snapshot(); });
+  }
 
   p.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
     const pr = TEXT_PRESETS.find(x => x.id === b.dataset.preset);
@@ -1655,6 +1727,7 @@ function bindPanel() {
         const k = v / (el.size || 1);
         el.size = v; el.size2 = (el.size2 || v * 0.92) * k;
       } else el.size = v;
+      if (isJoryu(el) && el.jAnchor) Ed.joryuPlace(el, el.jAnchor);
       Ed.render();
     } else if (el && el.type === 'box') { el.size = v; Ed.render(); }
     else ST.size = v;
@@ -1826,6 +1899,7 @@ function applyPreset(pr) {
   const el = selected();
   if (el && el.type === 'text') {
     const st = pr.st;
+    const wasJoryu = isJoryu(el);
     el.font = st.font; el.weight = st.weight || null;
     el.size = (st.size || 130) * Ed.W / 1080;
     el.color = st.color;
@@ -1834,14 +1908,34 @@ function applyPreset(pr) {
     el.shadow = st.shadow ? Object.assign({}, st.shadow) : null;
     el.bg = st.bg ? Object.assign({}, st.bg) : null;
     el.hl = st.hl || null;
+    el.lineH = st.lineH || 1.16;
     el.presetId = pr.id;
+    if (isJoryu(el) && !wasJoryu) Ed.joryuPlace(el, el.jAnchor || 'tc');
     ensureFont(el.font).then(() => Ed.render());
     Ed.render(); renderPanel();
   } else {
-    const e = Ed.addText(ST.draftText || pr.sample || '크로플', pr);
+    let txt = ST.draftText;
+    if (pr.id === 'joryu-hankki' && (!txt || !String(txt).trim() || txt === '크로플')) txt = pr.sampleText || '';
+    const e = Ed.addText(txt || pr.sample || '크로플', pr);
+    if (isJoryu(e)) Ed.joryuPlace(e, 'tc');
     ensureFont(e.font).then(() => Ed.render());
     Ed.render(); updateEmpty(); updateSelbar(); renderPanel();
   }
+}
+
+/* 쥬류한끼 박스 문구 넣기 — 채팅 문구를 붙여넣으면 바로 반영 */
+function addJoryuText() {
+  const pr = TEXT_PRESETS.find(x => x.id === 'joryu-hankki');
+  if (!pr) return;
+  const ta = $('#taText');
+  let txt = (ta && ta.value != null ? ta.value : ST.draftText) || '';
+  if (!txt.trim() || txt.trim() === '크로플') txt = pr.sampleText || '쥬류한끼';
+  ST.preset = pr;
+  const e = Ed.addText(txt, pr);
+  Ed.joryuPlace(e, 'tc');
+  ensureFont(e.font).then(() => Ed.render());
+  Ed.render(); updateEmpty(); updateSelbar(); renderPanel();
+  toast('쥬류한끼 박스 — 문구를 붙여넣고 위치 버튼을 눌러 보세요', 2600);
 }
 
 function addBox(color, style) {
